@@ -24,31 +24,39 @@ export const getMenu = async (req, res) => {
 
     res.status(200).send({ data: items });
   } catch (e) {
+    console.error("getMenu error:", e);
     res.status(500).send({ message: e.message });
   }
 };
 
 export const createMenuItem = async (req, res) => {
   try {
-    const { name, description, price, imageUrl, category, categoryId, isSpecial } = req.body;
+    console.log("req.body:", req.body);
+    console.log("req.file:", req.file);
+    
+    const { name, description, price, category, categoryId, isSpecial, isAvailable, prepTimeMinutes } = req.body;
 
     if (!name || !description || !price || !category) {
       return res.status(400).send({ message: "All fields are required" });
     }
 
+    const imageUrl = req.file ? `/uploads/menu/${req.file.filename}` : req.body.imageUrl || null;
+
     const item = await MenuItem.create({
       name,
       description,
       price,
-      imageUrl: imageUrl || null,
+      imageUrl,
       category,
       categoryId: categoryId || null,
-      isAvailable: true,
-      isSpecial: Boolean(isSpecial),
+      prepTimeMinutes: prepTimeMinutes ? Number(prepTimeMinutes) : 5,
+      isAvailable: isAvailable === 'false' ? false : true,
+      isSpecial: isSpecial === 'true' || isSpecial === true,
     });
 
     res.status(201).send({ data: item, message: "Menu item created" });
   } catch (e) {
+    console.error("createMenuItem error:", e);
     res.status(500).send({ message: e.message });
   }
 };
@@ -59,14 +67,17 @@ export const updateMenuItem = async (req, res) => {
     const item = await MenuItem.findByPk(id);
     if (!item) return res.status(404).send({ message: "Menu item not found" });
 
-    const { name, description, price, imageUrl, category, isAvailable, isSpecial } = req.body;
-    item.name = name ?? item.name;
-    item.description = description ?? item.description;
-    item.price = price ?? item.price;
-    item.imageUrl = imageUrl ?? item.imageUrl;
-    item.category = category ?? item.category;
-    if (typeof isAvailable === "boolean") item.isAvailable = isAvailable;
-    if (typeof isSpecial === "boolean") item.isSpecial = isSpecial;
+    const { name, description, price, category, isAvailable, isSpecial, prepTimeMinutes } = req.body;
+    
+    if (name) item.name = name;
+    if (description) item.description = description;
+    if (price) item.price = price;
+    if (category) item.category = category;
+    if (prepTimeMinutes) item.prepTimeMinutes = Number(prepTimeMinutes);
+    if (req.file) item.imageUrl = `/uploads/menu/${req.file.filename}`;
+    else if (req.body.imageUrl) item.imageUrl = req.body.imageUrl;
+    if (typeof isAvailable !== 'undefined') item.isAvailable = isAvailable === 'false' ? false : Boolean(isAvailable);
+    if (typeof isSpecial !== 'undefined') item.isSpecial = isSpecial === 'true' || isSpecial === true;
 
     await item.save();
     res.status(200).send({ data: item, message: "Menu item updated" });
