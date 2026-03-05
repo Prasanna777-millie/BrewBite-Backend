@@ -1,12 +1,12 @@
 import { Sequelize } from "sequelize";
 
 export const sequelize = new Sequelize(
-  "BiteBrew",    
+  "BiteBrew_Records",    
   "postgres",     
-  "Nepal@123",    
+  "3720",    
   {
     host: "localhost",
-    port: 5432,
+    port: 5433,
     dialect: "postgres",
   }
 );
