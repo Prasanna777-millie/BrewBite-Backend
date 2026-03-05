@@ -30,6 +30,11 @@ export const MenuItem = sequelize.define(
       type: DataTypes.STRING(100),
       allowNull: false,
     },
+    prepTimeMinutes: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 5,
+    },
     isAvailable: {
       type: DataTypes.BOOLEAN,
       allowNull: false,
@@ -47,5 +52,5 @@ export const MenuItem = sequelize.define(
   }
 );
 
-Category.hasMany(MenuItem, { foreignKey: "categoryId" });
-MenuItem.belongsTo(Category, { foreignKey: "categoryId" });
+Category.hasMany(MenuItem, { foreignKey: { name: "categoryId", allowNull: true } });
+MenuItem.belongsTo(Category, { foreignKey: { name: "categoryId", allowNull: true } });
