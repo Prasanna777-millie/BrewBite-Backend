@@ -19,7 +19,9 @@ export const markAsRead = async (req, res) => {
   try {
     const userId = req.user?.id;
     const { id } = req.params;
+    
     if (!userId) return res.status(401).send({ message: "Unauthorized" });
+    if (!id || isNaN(id)) return res.status(400).send({ message: "Invalid notification ID" });
 
     const notification = await Notification.findOne({ where: { id, userId } });
     if (!notification) return res.status(404).send({ message: "Not found" });
@@ -28,6 +30,7 @@ export const markAsRead = async (req, res) => {
     await notification.save();
     res.status(200).send({ data: notification });
   } catch (e) {
+    console.error("markAsRead error:", e);
     res.status(500).send({ message: e.message });
   }
 };

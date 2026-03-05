@@ -121,8 +121,23 @@ export const createOrder = async (req, res) => {
     });
     emitNotification(userId, notify.toJSON());
 
+    // Notify all admins about new order
+    const user = await User.findByPk(userId);
+    const admins = await User.findAll({ where: { role: "ADMIN" } });
+    for (const admin of admins) {
+      const adminNotif = await Notification.create({
+        userId: admin.id,
+        title: "New Order Received",
+        message: `Order #${order.id} from ${user?.firstName || 'Customer'} - NPR ${totalAmount}`,
+        type: "Orders",
+        link: "/admin/orders",
+      });
+      emitNotification(admin.id, adminNotif.toJSON());
+    }
+
     res.status(201).send({ data: order, message: "Order created" });
   } catch (e) {
+    console.error("createOrder error:", e);
     await t.rollback();
     res.status(500).send({ message: e.message });
   }
@@ -218,6 +233,53 @@ export const markArrivingSoon = async (req, res) => {
     await order.save();
 
     res.status(200).send({ data: order, message: "Marked as arriving soon" });
+  } catch (e) {
+    res.status(500).send({ message: e.message });
+  }
+};
+
+export const verifyQrToken = async (req, res) => {
+  try {
+    const { qrToken } = req.body;
+
+    if (!qrToken) return res.status(400).send({ message: "QR token required" });
+
+    const order = await Order.findOne({
+      where: { qrToken },
+      include: [
+        { model: User },
+        { model: OrderItem, include: [MenuItem] },
+      ],
+    });
+
+    if (!order) return res.status(404).send({ message: "Order not found" });
+
+    if (order.isQrUsed) {
+      return res.status(400).send({ message: "QR code already used" });
+    }
+
+    if (new Date() > order.qrExpiryTime) {
+      return res.status(400).send({ message: "QR code expired" });
+    }
+
+    order.isQrUsed = true;
+    order.status = "COMPLETED";
+    await order.save();
+
+    await OrderStatusHistory.create({ orderId: order.id, status: "COMPLETED" });
+
+    if (order.userId) {
+      const notify = await Notification.create({
+        userId: order.userId,
+        title: `Order #${order.id} completed`,
+        message: "Your order has been picked up. Thank you!",
+        type: "Orders",
+        link: `/dashboard/order/${order.id}`,
+      });
+      emitNotification(order.userId, notify.toJSON());
+    }
+
+    res.status(200).send({ data: order, message: "Order verified and completed" });
   } catch (e) {
     res.status(500).send({ message: e.message });
   }

@@ -6,6 +6,7 @@ const RANGE_MAP = {
   "7d": 7,
   "30d": 30,
 };
+const PENDING_STATUSES = ["ORDER_RECEIVED", "PREPARING", "READY"];
 
 const getRangeStart = (range) => {
   const days = RANGE_MAP[range] || 7;
@@ -25,18 +26,22 @@ export const getDashboardStats = async (req, res) => {
       where: { createdAt: { [Op.gte]: todayStart } },
     });
 
+    const pendingOrders = await Order.count({
+      where: { status: { [Op.in]: PENDING_STATUSES } },
+    });
+
     const revenue = await Order.sum("totalAmount", {
-      where: { status: "COMPLETED", createdAt: { [Op.gte]: startDate } },
-    });
+      where: { status: "COMPLETED", createdAt: { [Op.gte]: todayStart } },
+    }) || 0;
 
-    const completedCount = await Order.count({
-      where: { status: "COMPLETED", createdAt: { [Op.gte]: startDate } },
-    });
-    const totalCount = await Order.count({
-      where: { createdAt: { [Op.gte]: startDate } },
-    });
-
-    const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+    const customersToday = await sequelize.query(
+      `
+      SELECT COUNT(DISTINCT "userId") as count
+      FROM orders
+      WHERE "createdAt" >= :start
+      `,
+      { replacements: { start: todayStart }, type: QueryTypes.SELECT }
+    );
 
     const avgPrepMs = await Order.findAll({
       attributes: [
@@ -47,17 +52,6 @@ export const getDashboardStats = async (req, res) => {
     });
     const avgSeconds = Number(avgPrepMs?.[0]?.avgSeconds || 0);
     const avgPrepMinutes = Math.round(avgSeconds / 60);
-
-    const revenueOverTime = await sequelize.query(
-      `
-      SELECT DATE("createdAt") as day, SUM("totalAmount") as revenue
-      FROM orders
-      WHERE "createdAt" >= :start AND status = 'COMPLETED'
-      GROUP BY day
-      ORDER BY day ASC
-      `,
-      { replacements: { start: startDate }, type: QueryTypes.SELECT }
-    );
 
     const busiestHours = await sequelize.query(
       `
@@ -72,11 +66,11 @@ export const getDashboardStats = async (req, res) => {
 
     const topItems = await sequelize.query(
       `
-      SELECT mi.name as name, SUM(oi.quantity) as qty, SUM(oi.totalPrice) as revenue
+      SELECT mi.name as name, SUM(oi.quantity) as qty
       FROM order_items oi
       JOIN menu_items mi ON mi.id = oi."menuItemId"
       JOIN orders o ON o.id = oi."orderId"
-      WHERE o."createdAt" >= :start
+      WHERE o."createdAt" >= :start AND o.status != 'CANCELLED'
       GROUP BY mi.name
       ORDER BY qty DESC
       LIMIT 5
@@ -84,18 +78,37 @@ export const getDashboardStats = async (req, res) => {
       { replacements: { start: startDate }, type: QueryTypes.SELECT }
     );
 
+    const recentOrders = await sequelize.query(
+      `
+      SELECT o.id, 
+             COALESCE(u."firstName" || ' ' || u."lastName", 'Guest') as customer, 
+             COALESCE(SUM(oi.quantity), 0) || ' items' as items, 
+             o."totalAmount" as total, 
+             o.status
+      FROM orders o
+      LEFT JOIN users u ON u.id = o."userId"
+      LEFT JOIN order_items oi ON oi."orderId" = o.id
+      GROUP BY o.id, u."firstName", u."lastName", o."totalAmount", o.status, o."createdAt"
+      ORDER BY o."createdAt" DESC
+      LIMIT 5
+      `,
+      { type: QueryTypes.SELECT }
+    );
+
     res.status(200).send({
       data: {
         todayOrders,
-        revenue: Number(revenue || 0),
-        completionRate,
+        pendingOrders,
+        revenue: Number(revenue),
+        customersToday: Number(customersToday?.[0]?.count || 0),
         avgPrepMinutes,
-        revenueOverTime,
         busiestHours,
         topItems,
+        recentOrders,
       },
     });
   } catch (e) {
+    console.error('Dashboard error:', e);
     res.status(500).send({ message: e.message });
   }
 };
